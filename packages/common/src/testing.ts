@@ -34,7 +34,9 @@ export async function startTestDb(): Promise<void> {
   if (external) {
     await mongoose.connect(external, options);
   } else {
-    const { MongoMemoryReplSet } = await import('mongodb-memory-server');
+    // require (not import()) because Jest's CommonJS sandbox rejects dynamic import() without a Node flag.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MongoMemoryReplSet } = require('mongodb-memory-server') as typeof import('mongodb-memory-server');
     const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     stopServer = () => replSet.stop();
     await mongoose.connect(replSet.getUri(), options);
