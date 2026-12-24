@@ -64,13 +64,14 @@ export async function enqueueEvent(conn: Connection, event: EventEnvelope, sessi
  * Returns false if it was processed before (duplicate delivery) — the caller should then do nothing.
  */
 export async function markProcessed(conn: Connection, event: EventEnvelope, session: ClientSession): Promise<boolean> {
-  try {
-    await processedEventModel(conn).create([{ eventId: event.eventId, type: event.type }], { session });
-    return true;
-  } catch (err) {
-    if ((err as { code?: number }).code === 11000) return false;
-    throw err;
-  }
+  const ProcessedEvent = processedEventModel(conn);
+  // Read first. Why not just insert and catch the duplicate-key error? Because ANY failed write inside a
+  // MongoDB transaction aborts the whole transaction, and withTransaction() would keep retrying it.
+  if (await ProcessedEvent.exists({ eventId: event.eventId }).session(session)) return false;
+  // Two copies arriving at the same moment: one insert wins, the other gets a write conflict, its
+  // transaction is retried, and the read above then sees the winner's row. The unique index is the final guard.
+  await ProcessedEvent.create([{ eventId: event.eventId, type: event.type }], { session });
+  return true;
 }
 
 /** Publishes unsent outbox rows (oldest first) and marks them sent. Returns how many were sent. */
