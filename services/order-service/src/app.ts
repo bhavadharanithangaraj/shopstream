@@ -3,6 +3,7 @@ import { addErrorHandlers, createBaseApp, type Logger } from '@shopstream/common
 import type { CatalogClient } from './catalogClient';
 import { cartRoutes } from './routes/cart';
 import { orderRoutes } from './routes/orders';
+import { reportRoutes } from './routes/reports';
 
 export interface OrderConfig {
   jwtSecret: string;
@@ -19,6 +20,7 @@ export function createApp(config: OrderConfig, catalog: CatalogClient, logger: L
 
   app.use('/api', cartRoutes(config.jwtSecret, catalog));
   app.use('/api', orderRoutes(config.jwtSecret, catalog));
+  app.use('/api', reportRoutes(config.jwtSecret));
   addErrorHandlers(app, logger);
   return app;
 }
