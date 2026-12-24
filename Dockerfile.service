@@ -16,7 +16,8 @@ RUN npm ci --ignore-scripts -w @shopstream/common -w services/${SERVICE}
 COPY packages/common packages/common
 COPY services/${SERVICE} services/${SERVICE}
 RUN npm run build -w @shopstream/common && npm run build -w services/${SERVICE} \
- && npm prune --omit=dev --ignore-scripts -w @shopstream/common -w services/${SERVICE}
+ && npm prune --omit=dev --ignore-scripts -w @shopstream/common -w services/${SERVICE} \
+ && mkdir -p services/${SERVICE}/node_modules
 
 # Runtime image: compiled JS + production dependencies only, running as a non-root user.
 FROM node:24-alpine
@@ -28,5 +29,7 @@ COPY --from=build /app/packages/common/package.json packages/common/
 COPY --from=build /app/packages/common/dist packages/common/dist
 COPY --from=build /app/services/${SERVICE}/package.json services/${SERVICE}/
 COPY --from=build /app/services/${SERVICE}/dist services/${SERVICE}/dist
+# npm nests a package here when its version differs from the one hoisted to the root.
+COPY --from=build /app/services/${SERVICE}/node_modules services/${SERVICE}/node_modules
 USER node
 CMD ["sh", "-c", "node services/$SERVICE/dist/server.js"]
