@@ -1,0 +1,20 @@
+{
+  "name": "shopstream",
+  "private": true,
+  "description": "Event-driven MERN order platform built as microservices",
+  "workspaces": [
+    "packages/common",
+    "services/*",
+    "frontend"
+  ],
+  "scripts": {
+    "build:common": "npm run build -w @shopstream/common",
+    "build": "npm run build:common && npm run build --workspaces --if-present",
+    "typecheck": "npm run build:common && npm run typecheck --workspaces --if-present",
+    "test": "npm run build:common && npm test --workspaces --if-present",
+    "dev": "npm run build:common && npm run dev --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

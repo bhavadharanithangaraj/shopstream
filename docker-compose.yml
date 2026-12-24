@@ -1,0 +1,115 @@
+# docker compose up -d --build           → everything (app: http://localhost:8084)
+# docker compose up -d mongo rabbitmq    → only the infrastructure, for "npm run dev" on your machine
+name: shopstream
+
+x-env: &env
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+  LOG_LEVEL: info
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    mongo: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+services:
+  mongo:
+    image: mongo:8
+    # A single-node replica set: MongoDB transactions only work on replica sets.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["127.0.0.1:27018:27017"]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      # Starts the replica set the first time, then just reports its status.
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}).ok }"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5673:5672"    # AMQP
+      - "127.0.0.1:15673:15672"  # management UI: http://localhost:15673
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  user-service:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.service, args: { SERVICE: user-service } }
+    environment:
+      <<: *env
+      PORT: "4001"
+      MONGO_URL: mongodb://mongo:27017/users?replicaSet=rs0
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_CUSTOMER_PASSWORD: ${SEED_CUSTOMER_PASSWORD:-}
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4001/health"], interval: 10s, timeout: 3s, retries: 10 }
+
+  catalog-service:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.service, args: { SERVICE: catalog-service } }
+    environment:
+      <<: *env
+      PORT: "4002"
+      MONGO_URL: mongodb://mongo:27017/catalog?replicaSet=rs0
+      SEED_DEMO_DATA: "true"
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4002/health"], interval: 10s, timeout: 3s, retries: 10 }
+
+  order-service:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.service, args: { SERVICE: order-service } }
+    environment:
+      <<: *env
+      PORT: "4003"
+      MONGO_URL: mongodb://mongo:27017/orders?replicaSet=rs0
+      CATALOG_URL: http://catalog-service:4002
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4003/health"], interval: 10s, timeout: 3s, retries: 10 }
+
+  notification-service:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.service, args: { SERVICE: notification-service } }
+    environment:
+      <<: *env
+      PORT: "4004"
+      MONGO_URL: mongodb://mongo:27017/notifications?replicaSet=rs0
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4004/health"], interval: 10s, timeout: 3s, retries: 10 }
+
+  api-gateway:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.service, args: { SERVICE: api-gateway } }
+    depends_on:
+      user-service: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+      order-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+    environment:
+      <<: *env
+      PORT: "4000"
+      USER_SERVICE_URL: http://user-service:4001
+      CATALOG_SERVICE_URL: http://catalog-service:4002
+      ORDER_SERVICE_URL: http://order-service:4003
+      NOTIFICATION_SERVICE_URL: http://notification-service:4004
+      CORS_ORIGINS: http://localhost:8084,http://localhost:5176
+    ports: ["4000:4000"]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"], interval: 10s, timeout: 3s, retries: 10 }
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    ports: ["8084:80"]
+
+volumes:
+  mongo-data:
+  rabbit-data:

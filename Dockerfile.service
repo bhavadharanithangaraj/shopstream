@@ -1,0 +1,32 @@
+# One Dockerfile for every backend service:
+#   docker build -f Dockerfile.service --build-arg SERVICE=order-service .
+FROM node:24-alpine AS build
+ARG SERVICE
+WORKDIR /app
+# Copy every package.json first so "npm ci" is cached until dependencies change.
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/common/package.json packages/common/
+COPY services/api-gateway/package.json services/api-gateway/
+COPY services/user-service/package.json services/user-service/
+COPY services/catalog-service/package.json services/catalog-service/
+COPY services/order-service/package.json services/order-service/
+COPY services/notification-service/package.json services/notification-service/
+COPY frontend/package.json frontend/
+RUN npm ci --ignore-scripts -w @shopstream/common -w services/${SERVICE}
+COPY packages/common packages/common
+COPY services/${SERVICE} services/${SERVICE}
+RUN npm run build -w @shopstream/common && npm run build -w services/${SERVICE} \
+ && npm prune --omit=dev --ignore-scripts -w @shopstream/common -w services/${SERVICE}
+
+# Runtime image: compiled JS + production dependencies only, running as a non-root user.
+FROM node:24-alpine
+ARG SERVICE
+ENV NODE_ENV=production SERVICE=${SERVICE}
+WORKDIR /app
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages/common/package.json packages/common/
+COPY --from=build /app/packages/common/dist packages/common/dist
+COPY --from=build /app/services/${SERVICE}/package.json services/${SERVICE}/
+COPY --from=build /app/services/${SERVICE}/dist services/${SERVICE}/dist
+USER node
+CMD ["sh", "-c", "node services/$SERVICE/dist/server.js"]
