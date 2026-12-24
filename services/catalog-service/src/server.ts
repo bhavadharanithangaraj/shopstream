@@ -1,6 +1,16 @@
 import mongoose from 'mongoose';
-import { createLogger, requireEnv } from '@shopstream/common';
+import {
+  assertTopology,
+  connectRabbit,
+  consume,
+  createLogger,
+  Queues,
+  requireEnv,
+  RoutingKeys,
+  startOutboxRelay,
+} from '@shopstream/common';
 import { createApp } from './app';
+import { catalogEventHandler } from './events/handlers';
 import { seedCatalog } from './seed';
 
 const logger = createLogger('catalog-service');
@@ -12,8 +22,22 @@ async function main() {
   await mongoose.syncIndexes();
   if (process.env.SEED_DEMO_DATA !== 'false') await seedCatalog(logger);
 
+  // RabbitMQ: one channel to consume order events, one "confirm" channel for the outbox relay to publish.
+  const rabbit = await connectRabbit(process.env.RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5673', logger);
+  rabbit.on('close', () => {
+    logger.fatal('RabbitMQ connection closed, exiting so Docker restarts the service');
+    process.exit(1);
+  });
+  const consumeChannel = await rabbit.createChannel();
+  await assertTopology(consumeChannel, Queues.CatalogOrderEvents, [RoutingKeys.OrderCreated, RoutingKeys.OrderCancelled]);
+  await consume(consumeChannel, Queues.CatalogOrderEvents, catalogEventHandler, logger);
+  const stopRelay = startOutboxRelay(mongoose.connection, await rabbit.createConfirmChannel(), logger);
+
   const server = createApp(config, logger).listen(port, () => logger.info(`catalog-service listening on ${port}`));
-  process.on('SIGTERM', () => server.close(() => mongoose.disconnect().finally(() => process.exit(0))));
+  process.on('SIGTERM', () => {
+    stopRelay();
+    server.close(() => Promise.allSettled([rabbit.close(), mongoose.disconnect()]).finally(() => process.exit(0)));
+  });
 }
 
 main().catch((err) => {
