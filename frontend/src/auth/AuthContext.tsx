@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, configureApi } from '../api/client';
 import type { User } from '../api/types';
@@ -28,20 +28,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   const logout = useCallback(() => {
+    sessionRef.current = null;
     localStorage.removeItem(STORAGE_KEY);
     setSession(null);
     queryClient.clear(); // never show the previous user's cached data
   }, [queryClient]);
 
-  // The API client reads the token from here and logs out on a 401.
-  useEffect(() => configureApi({ getToken: () => session?.token ?? null, onUnauthorized: logout }), [session, logout]);
+  // The API client reads the token through these refs. They are set during render (not in an effect)
+  // because pages start their queries on mount, and child effects run before this provider's effects:
+  // after a page refresh the very first requests must already carry the token.
+  const sessionRef = useRef(session);
+  const logoutRef = useRef(logout);
+  sessionRef.current = session;
+  logoutRef.current = logout;
+  useState(() => configureApi({ getToken: () => sessionRef.current?.token ?? null, onUnauthorized: () => logoutRef.current() }));
 
   const save = useCallback((s: { token: string; user: User }) => {
-    configureApi({ getToken: () => s.token, onUnauthorized: logout });
+    sessionRef.current = s; // requests made before the re-render already use the new token
     localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     setSession(s);
     return s.user;
-  }, [logout]);
+  }, []);
 
   const value = useMemo<AuthState>(
     () => ({

@@ -25,6 +25,8 @@ The full design (services, events, schemas, endpoints) is in `docs/DESIGN.md`. R
 | Run services locally | `npm run dev` (reads `.env`; Mongo on localhost:27018, RabbitMQ on 5673) |
 | Everything in Docker | `docker compose up -d --build`, then open http://localhost:8084 (RabbitMQ UI: http://localhost:15673) |
 | Frontend dev | `npm run dev -w frontend` (port 5176, proxies `/api` to 4000) |
+| Frontend tests | `npm test -w frontend` (Vitest + React Testing Library) |
+| CI | `.github/workflows/ci.yml`: npm ci, typecheck, test, build, then `docker compose build` |
 
 ## Conventions
 - TypeScript strict mode, CommonJS output, Node 24.
@@ -33,6 +35,7 @@ The full design (services, events, schemas, endpoints) is in `docs/DESIGN.md`. R
 - Throw `AppError` subclasses (`NotFoundError`, `ConflictError`, ...). Never send error responses by hand; the central error handler does that.
 - Money is integer cents (`priceCents`, `totalCents`).
 - Logs come from pino only (no `console.log` in services). Always include `correlationId`.
+- Frontend: data fetching only through the hooks in `frontend/src/api/hooks.ts` (React Query); every page handles loading, empty and error states.
 - Tests: Jest + Supertest with `startTestDb/clearTestDb/stopTestDb` from `@shopstream/common/testing`. RabbitMQ is never needed in tests; use a fake channel or assert on outbox rows.
 - Git: one branch per phase or feature, merged by pull request. Commit messages are in the imperative mood.
 
