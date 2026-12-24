@@ -18,7 +18,7 @@ The full design (services, events, schemas, endpoints) is in `docs/DESIGN.md`. R
 | What | Command |
 |---|---|
 | Install | `npm install` |
-| All tests | `npm test` (builds common first; uses mongodb-memory-server, no Docker needed) |
+| All tests | `npm test` (builds common first). On Windows start `docker compose up -d mongo` first: Smart App Control blocks the downloaded in-memory mongod.exe, so tests use `MONGO_TEST_URL` from `.env` (a random throwaway DB per test file). CI on Linux uses mongodb-memory-server. |
 | One service's tests | `npm test -w services/order-service` |
 | Typecheck everything | `npm run typecheck` |
 | Infrastructure only | `docker compose up -d mongo rabbitmq` |
@@ -33,7 +33,7 @@ The full design (services, events, schemas, endpoints) is in `docs/DESIGN.md`. R
 - Throw `AppError` subclasses (`NotFoundError`, `ConflictError`, ...). Never send error responses by hand; the central error handler does that.
 - Money is integer cents (`priceCents`, `totalCents`).
 - Logs come from pino only (no `console.log` in services). Always include `correlationId`.
-- Tests: Jest + Supertest with `MongoMemoryReplSet`. RabbitMQ is never needed in tests; use a fake channel or assert on outbox rows.
+- Tests: Jest + Supertest with `startTestDb/clearTestDb/stopTestDb` from `@shopstream/common/testing`. RabbitMQ is never needed in tests; use a fake channel or assert on outbox rows.
 - Git: one branch per phase or feature, merged by pull request. Commit messages are in the imperative mood.
 
 ## Security rules
